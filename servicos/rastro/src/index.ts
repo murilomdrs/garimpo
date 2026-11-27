@@ -16,7 +16,8 @@ const HOST = process.env.RASTRO_HOST || "127.0.0.1";
 const PORT = Number(process.env.RASTRO_PORT) || 4310;
 const TOKEN = process.env.RASTRO_TOKEN || "";
 const SESSION_ID = "rastro";
-const SEARCH_TIMEOUT_MS = 90_000;
+// Abaixo dos 290 s do sistema (src/lib/rastro.ts) e dos 300 s do proxy; cada lugar leva ~10 s.
+const SEARCH_TIMEOUT_MS = 270_000;
 const MAX_PER_HOUR = Number(process.env.RASTRO_LIMITE_HORA) || 20;
 const MAX_RESULTS = Math.min(20, Number(process.env.RASTRO_MAX_RESULTADOS) || 20);
 const MAX_BODY_BYTES = 10_000;
@@ -62,7 +63,9 @@ function enqueue<T>(job: (isCancelled: () => boolean) => Promise<T>): Promise<T>
       let cancelled = false;
       // O 504 sai na hora; a busca recebe o cancelamento e a fila continua presa até ela terminar de fato.
       const timer = setTimeout(() => { cancelled = true; reject(new HttpError(504, { motivo: "timeout" })); }, SEARCH_TIMEOUT_MS);
-      try { resolve(await job(() => cancelled)); }
+      // Prazo mole: 30 s antes do 504 a coleta para e devolve o que já juntou.
+      const deadline = Date.now() + SEARCH_TIMEOUT_MS - 30_000;
+      try { resolve(await job(() => cancelled || Date.now() > deadline)); }
       catch (error) { reject(error); }
       finally {
         clearTimeout(timer);
